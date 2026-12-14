@@ -633,14 +633,14 @@ def plot_behavior_scatter(results_df: pd.DataFrame) -> Figure:
     ax = fig.subplots()
     _style_axes(ax, grid_axis="both")
 
-    # Bước 1: Vẽ nền Normal bằng màu xám trung tính (Start with gray)
+    # Bước 1: Vẽ nền Normal bằng màu xám trung tính (Start with gray), giảm alpha để hạn chế overplotting
     normal_sub = results_df.loc[results_df["actual_attack_type"] == "Normal"]
     if not normal_sub.empty:
         ax.scatter(
             normal_sub["failed_attempts"],
             normal_sub["unique_accounts"],
             c=GRAY_COLOR,
-            alpha=0.28,
+            alpha=0.20,
             s=22,
             marker="o",
             edgecolors="none",
@@ -650,9 +650,9 @@ def plot_behavior_scatter(results_df: pd.DataFrame) -> Figure:
 
     # Bước 2: Nhấn màu + hình dạng khác nhau cho 3 kịch bản tấn công
     attack_styles = (
-        ("Brute Force", CRIMSON_COLOR, "^", 34, 0.65),
-        ("Password Spraying", AMBER_COLOR, "s", 34, 0.68),
-        ("Abnormal Login Behavior", TEAL_COLOR, "D", 32, 0.72),
+        ("Brute Force", CRIMSON_COLOR, "^", 34, 0.58),
+        ("Password Spraying", AMBER_COLOR, "s", 34, 0.60),
+        ("Abnormal Login Behavior", TEAL_COLOR, "D", 32, 0.62),
     )
     for atk_name, color, marker, size, alpha in attack_styles:
         sub = results_df.loc[results_df["actual_attack_type"] == atk_name]
@@ -694,16 +694,16 @@ def plot_behavior_scatter(results_df: pd.DataFrame) -> Figure:
     ax.text(
         10.4,
         max_y + 0.8,
-        "failed >= 10 (ngưỡng Brute Force)",
-        fontsize=8.0,
+        "Mốc failed >= 10\n(chưa gồm failure_rate)",
+        fontsize=7.8,
         color=CRIMSON_DARK,
         va="top",
     )
     ax.text(
         max_x + 1.2,
         5.25,
-        "unique_accounts >= 5\n(Password Spraying)",
-        fontsize=8.0,
+        "Mốc unique_accounts >= 5\n(chưa gồm failure_rate)",
+        fontsize=7.8,
         color="#92400E",
         ha="right",
         va="bottom",
@@ -729,7 +729,10 @@ def plot_behavior_scatter(results_df: pd.DataFrame) -> Figure:
     )
 
     fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
-    _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | Phạm vi: Tập Test (n={total_n:,})")
+    _add_source_footer(
+        fig,
+        f"{_DEFAULT_SOURCE_NOTE} | Tập Test (n={total_n:,}); điểm đếm nguyên có thể trùng tọa độ",
+    )
     return fig
 
 
@@ -810,7 +813,10 @@ def plot_correlation_heatmap(corr_df: pd.DataFrame) -> Figure:
     )
 
     fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
-    _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | Chỉ dùng phân tích EDA, không đưa nhãn vào detector")
+    _add_source_footer(
+        fig,
+        f"{_DEFAULT_SOURCE_NOTE} | Pearson r chỉ đo quan hệ tuyến tính, không chứng minh nhân quả",
+    )
     return fig
 
 
@@ -1273,8 +1279,8 @@ def plot_attack_type_detection_breakdown(breakdown_df: pd.DataFrame) -> Figure:
         missed = w_tot - w_flg
         ax.annotate(
             f"Điểm nghẽn: chỉ bắt {w_rate:.1f}%\n(bỏ sót {missed:,}/{w_tot:,} ca)",
-            xy=(w_flg + max_val * 0.14, w_idx + height / 2),
-            xytext=(max_val * 0.62, max(w_idx - 0.55, 0.35)),
+            xy=(w_flg + max_val * 0.01, w_idx + height / 2),
+            xytext=(max_val * 0.50, max(w_idx - 0.55, 0.35)),
             fontsize=8.8,
             fontweight="bold",
             color=CRIMSON_DARK,
@@ -1283,7 +1289,7 @@ def plot_attack_type_detection_breakdown(breakdown_df: pd.DataFrame) -> Figure:
             zorder=5,
         )
 
-    title_line = "Tỉ lệ phát hiện của Signature Detector theo từng kịch bản trên Tập Test"
+    title_line = "Tỉ lệ gắn cờ của riêng Signature Detector theo kịch bản (Tập Test)"
     if strongest is not None and weakest is not None:
         title_line = (
             f"Signature bắt {strongest[1]} tới {strongest[4]:.1f}%, "
@@ -1295,8 +1301,8 @@ def plot_attack_type_detection_breakdown(breakdown_df: pd.DataFrame) -> Figure:
     ax.set_xlabel("Số lượng bản ghi", fontsize=9.8, fontweight="bold", labelpad=8)
     ax.set_ylabel("Loại kịch bản thực tế", fontsize=9.8, fontweight="bold", labelpad=8)
     ax.set_title(
-        f"{title_line}\nSo sánh tổng mẫu thực tế vs số mẫu bị gắn cờ (n={total_records:,})",
-        fontsize=10.6,
+        f"{title_line}\nKết quả riêng Signature Detector: tổng mẫu thực tế vs số mẫu gắn cờ (n={total_records:,})",
+        fontsize=10.5,
         fontweight="bold",
         loc="left",
         pad=12,

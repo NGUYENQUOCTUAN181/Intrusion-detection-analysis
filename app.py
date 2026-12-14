@@ -116,8 +116,8 @@ _EXPLORER_COLUMN_CONFIG = {
         help="Ground truth attack_type từ test_metadata",
     ),
     "signature_outcome": st.column_config.TextColumn(
-        "Đối chiếu (TP/FP/FN/TN)",
-        help="Kết quả so sánh signature_prediction với actual_label",
+        "Đối chiếu Signature (TP/FP/FN/TN)",
+        help="Kết quả so sánh riêng signature_prediction với actual_label",
     ),
 }
 
@@ -259,7 +259,7 @@ def _render_overview_kpis(state: DashboardState) -> None:
                 else "Chưa khả dụng (Pending)"
             )
             st.metric("Anomaly gắn cờ", label)
-            st.caption("Đang chờ module Isolation Forest của Ngọc Sang")
+            st.caption(state.anomaly_status.message)
 
 
 def _render_dataset_profile_tab(state: DashboardState) -> None:
@@ -388,11 +388,11 @@ def _render_dataset_profile_tab(state: DashboardState) -> None:
         r_pair = float(corr_df.loc["total_attempts", "failed_attempts"])
         st.info(
             f"**Insight (Câu hỏi 7 & 8):** Trên tập Test (`n={summary.test_rows:,}`), "
-            f"`total_attempts` có tương quan thuận cao nhất với Attack (`r = {r_total:+.3f}`), "
+            f"`total_attempts` có tương quan tuyến tính thuận cao nhất với nhãn thực tế (`r = {r_total:+.3f}`), "
             f"tiếp theo là `failed_attempts` (`r = {r_failed:+.3f}`), `unique_accounts` (`r = {r_acc:+.3f}`) "
             f"và `successful_attempts` (`r = {r_succ:+.3f}`). Lưu ý đa cộng tuyến mạnh giữa "
-            f"`total_attempts` và `failed_attempts` (`r = {r_pair:+.3f}`), cùng với vùng chồng lấp ở góc dưới trái "
-            "giữa `Normal` và `Abnormal Login Behavior` trên biểu đồ phân tán."
+            f"`total_attempts` và `failed_attempts` (`r = {r_pair:+.3f}`), vùng chồng lấp giữa `Normal` và `Abnormal Login Behavior`, "
+            "và hệ số tương quan Pearson chỉ mô tả liên hệ tuyến tính (không đồng nghĩa nhân quả hay hiệu năng mô hình)."
         )
 
     st.subheader(f"Bảng thống kê mô tả 4 đặc trưng — Tập Test (n={summary.test_rows:,})")
@@ -494,9 +494,9 @@ def _render_detection_comparison_tab(state: DashboardState) -> None:
             )
         else:
             st.info(
-                "Các chỉ số của **Anomaly Detector (Isolation Forest)** hiện ở trạng thái **Chờ tích hợp / N/A** "
-                "vì tệp `modules/anomaly_detector.py` (do Ngọc Sang phụ trách) chưa có API thực thi. "
-                "Dashboard không giả lập số liệu hay biểu đồ so sánh 2 đường khi thiếu mô hình thứ hai."
+                f"**Anomaly Detector (`{state.anomaly_status.status}`):** {state.anomaly_status.message}. "
+                f"{_clean_diagnostic_text(state.anomaly_status.detail)} "
+                "Dashboard không giả lập số liệu hay vẽ biểu đồ so sánh 2 mô hình khi chưa đạt tương thích hợp đồng."
             )
 
     available_metrics = [
@@ -551,16 +551,23 @@ def _render_detection_comparison_tab(state: DashboardState) -> None:
 
     if "signature_flagged_rate_pct" in breakdown_df.columns:
         atk_only = breakdown_df.loc[breakdown_df["actual_attack_type"] != "Normal"]
+        normal_only = breakdown_df.loc[breakdown_df["actual_attack_type"] == "Normal"]
+        normal_fp_rate = (
+            float(normal_only["signature_flagged_rate_pct"].iloc[0])
+            if not normal_only.empty
+            else 0.0
+        )
         if not atk_only.empty:
             weakest = atk_only.sort_values("signature_flagged_rate_pct", ascending=True).iloc[0]
             missed_n = int(weakest["total_records"]) - int(weakest["signature_flagged_count"])
             st.warning(
-                f"**Insight & Điểm nghẽn (Câu hỏi 5):** Signature Detector bắt rất tốt các tấn công "
-                "dựa trên ngưỡng thất bại cao, nhưng tại nhóm "
-                f"**`{weakest['actual_attack_type']}`** tỉ lệ phát hiện chỉ đạt "
+                f"**Insight & Điểm nghẽn (Câu hỏi 5 — Chỉ riêng Signature Detector):** "
+                f"Trên nhóm `Normal`, tỉ lệ gắn cờ là **{normal_fp_rate:.2f}%** (tỉ lệ cảnh báo giả / FPR). "
+                f"Trên các kịch bản tấn công (tỉ lệ gắn cờ tương ứng Recall theo kịch bản), nhóm "
+                f"**`{weakest['actual_attack_type']}`** đạt thấp nhất với "
                 f"**{weakest['signature_flagged_rate_pct']:.2f}%** "
                 f"(bỏ sót **{missed_n:,}/{int(weakest['total_records']):,}** ca). "
-                "Đây chính là lý do nhóm cần bổ sung **Isolation Forest** (học hành vi bình thường) để bù đắp khoảng trống Recall."
+                "Hiện chưa thể kết luận so sánh hai thuật toán vì Anomaly Detector đang ở trạng thái Pending."
             )
 
 
@@ -576,22 +583,22 @@ def _render_events_explorer_tab(state: DashboardState) -> None:
         "Cột `actual_label`, `actual_attack_type` và `signature_outcome` (`TP/FP/FN/TN`) là **dữ liệu đối chiếu ground truth** sau dự đoán."
     )
 
-    # Khối Top 10 ca cần chú ý (ví dụ Top 10 ca FN có tổng số lần thử cao nhất)
+    # Khối Top 10 ca cần chú ý (riêng Signature Detector FN có tổng số lần thử cao nhất)
     if "signature_outcome" in results_df.columns:
         fn_df = results_df.loc[results_df["signature_outcome"] == "FN"].sort_values(
             by=["total_attempts", "failed_attempts"], ascending=False, kind="mergesort"
         )
         with st.expander(
-            f"Xem nhanh Top 10 ca tấn công bị bỏ sót (FN = {len(fn_df):,}) có số lần thử cao nhất",
+            f"Xem nhanh Top 10 ca tấn công Signature Detector bỏ sót (Signature FN = {len(fn_df):,})",
             expanded=False,
         ):
             if fn_df.empty:
-                st.success("Không có ca False Negative nào.")
+                st.success("Signature Detector không bỏ sót ca tấn công nào (Signature FN = 0).")
             else:
                 top_fn_cols = [c for c in _EXPLORER_COLUMN_ORDER if c in fn_df.columns]
                 st.caption(
-                    "Các ca có `total_attempts` lớn nhưng bị gắn nhãn `Normal login behavior` "
-                    "thường rơi sát dưới ngưỡng tỉ lệ lỗi của luật (ví dụ < 80% ở Brute Force hoặc `successful_attempts < 12` ở Abnormal Login)."
+                    "Các bản ghi trên do **Signature Detector** dự đoán `0` (`Normal login behavior`) "
+                    "nhưng nhãn thực tế (`actual_label`) là `1` (Attack). Cột `signature_outcome` phản ánh riêng kết quả của Signature Detector."
                 )
                 st.dataframe(
                     fn_df[top_fn_cols].head(10),
@@ -600,13 +607,18 @@ def _render_events_explorer_tab(state: DashboardState) -> None:
                     column_config=_EXPLORER_COLUMN_CONFIG,
                 )
 
+    flagged_label = (
+        "Sự kiện bị gắn cờ Attack (Các detector sẵn sàng)"
+        if state.anomaly_metrics is not None
+        else "Sự kiện bị gắn cờ Attack (Signature)"
+    )
     view_modes = [
-        "Sự kiện bị gắn cờ (Attack)",
+        flagged_label,
         "Tất cả sự kiện Test",
-        "Phát hiện đúng (TP)",
-        "Cảnh báo giả (FP)",
-        "Bỏ sót tấn công (FN)",
-        "Bình thường đúng (TN)",
+        "Signature: Phát hiện đúng (TP)",
+        "Signature: Cảnh báo giả (FP)",
+        "Signature: Bỏ sót tấn công (FN)",
+        "Signature: Bình thường đúng (TN)",
     ]
     reason_options = (
         sorted(results_df["signature_reason"].dropna().astype(str).unique().tolist())
@@ -684,25 +696,36 @@ def _render_events_explorer_tab(state: DashboardState) -> None:
         f"(Tổng tập Test: {len(results_df):,}). Để trống các ô chọn nhiều để xem toàn bộ."
     )
 
-    visible_columns = [col for col in _EXPLORER_COLUMN_ORDER if col in display_df.columns]
-    st.dataframe(
-        display_df[visible_columns],
-        hide_index=True,
-        use_container_width=True,
-        column_config=_EXPLORER_COLUMN_CONFIG,
-    )
+    if display_df.empty:
+        st.info("Không có bản ghi nào khớp với bộ lọc hiện tại (không phải lỗi pipeline).")
+    else:
+        visible_columns = [col for col in _EXPLORER_COLUMN_ORDER if col in display_df.columns]
+        st.dataframe(
+            display_df[visible_columns],
+            hide_index=True,
+            use_container_width=True,
+            column_config=_EXPLORER_COLUMN_CONFIG,
+        )
 
 
 def _render_methodology_tab(state: DashboardState) -> None:
-    """Tab 4: Tổng kết phương pháp, nguyên tắc trực quan hóa và khuyến nghị hành động (Câu hỏi 10)."""
+    """Tab 4: Tổng kết phương pháp, nguyên tắc trực quan hóa và khuyến nghị hành động tính động (Câu hỏi 10)."""
     st.subheader("Câu hỏi 10 — Tổng kết phương pháp, giới hạn và đề xuất hành động")
+
+    summary = state.dataset_summary
+    train_desc = (
+        f"`{summary.train_rows:,}` bản ghi Train (`{summary.train_normal_rows:,}` Normal) "
+        f"và `{summary.test_rows:,}` bản ghi Test (`{summary.test_attack_rows:,}` Attack)"
+        if summary is not None
+        else "dữ liệu được nạp từ `modules/data_processor.py`"
+    )
 
     col_data, col_viz = st.columns(2)
     with col_data:
         st.markdown(
             "**1. Phạm vi dữ liệu & Chống rò rỉ nhãn (Target Leakage)**\n"
             "- **Tập dữ liệu:** Synthetic Login Intrusion Dataset v1.0 (`seed = 42`, "
-            "IP ví dụ RFC 5737 `192.0.2.x`), gồm `7.000` bản ghi Train (`4.900` Normal) và `3.000` bản ghi Test (`900` Attack).\n"
+            f"IP ví dụ RFC 5737 `192.0.2.x`), gồm {train_desc}.\n"
             "- **4 đặc trưng đầu vào:** `total_attempts`, `failed_attempts`, `successful_attempts`, `unique_accounts`.\n"
             "- **Bảo toàn thứ tự hàng:** `dashboard/pipeline.py` xác minh khớp độ dài và index giữa `X_test`, `y_test`, "
             "`test_metadata` và đầu ra detector trước khi ghép bảng, tuyệt đối không đưa `label`/`attack_type` vào mô hình."
@@ -723,26 +746,55 @@ def _render_methodology_tab(state: DashboardState) -> None:
         st.markdown(
             "**Phát hiện dựa trên Luật — Signature (`modules/signature_detector.py`)**\n"
             "- Phụ trách: Nguyễn Quốc Tuấn (tích hợp nguyên trạng qua `detect_intrusions()`).\n"
-            "- Áp dụng 3 luật tường minh: **Brute Force**, **Password Spraying** và **Abnormal Login Behavior**.\n"
+            "- Áp dụng bộ luật tường minh trên 4 đặc trưng hành vi đăng nhập.\n"
             f"- Trạng thái hiện tại: `{state.signature_status.status}` — {state.signature_status.message}"
         )
     with col_anom:
         st.markdown(
             "**Phát hiện Bất thường — Isolation Forest (`modules/anomaly_detector.py`)**\n"
             "- Phụ trách: Ngọc Sang.\n"
-            "- Thiết kế để huấn luyện không giám sát chỉ trên tập bình thường `X_train_normal` (`y_train == 0`) "
+            "- Thiết kế theo hợp đồng để huấn luyện không giám sát trên tập bình thường `X_train_normal` (`y_train == 0`) "
             "và dự đoán trên cùng `X_test`.\n"
-            f"- Trạng thái hiện tại: `{state.anomaly_status.status}` — {state.anomaly_status.message}"
+            f"- Trạng thái hiện tại: `{state.anomaly_status.status}` — {state.anomaly_status.message}\n"
+            f"- Ghi chú tích hợp: {_clean_diagnostic_text(state.anomaly_status.detail)}"
         )
 
-    st.subheader("Giới hạn thực nghiệm & 3 Đề xuất hành động cho Nhóm 07")
+    # Tính động phát hiện thực tế và đề xuất từ DashboardState / results_df
+    sig_gap_text = "Hiện chưa có kết quả Signature Detector để định lượng số ca bỏ sót."
+    if state.signature_metrics is not None and state.results_df is not None:
+        m = state.signature_metrics
+        breakdown_df = compute_attack_type_breakdown(state.results_df)
+        atk_only = breakdown_df.loc[breakdown_df["actual_attack_type"] != "Normal"]
+        weakest_note = ""
+        if not atk_only.empty:
+            weakest = atk_only.sort_values("signature_flagged_rate_pct", ascending=True).iloc[0]
+            missed_w = int(weakest["total_records"]) - int(weakest["signature_flagged_count"])
+            weakest_note = (
+                f", trong đó nhóm `{weakest['actual_attack_type']}` bị bỏ sót "
+                f"`{missed_w:,}/{int(weakest['total_records']):,}` ca "
+                f"(tỉ lệ bắt `{weakest['signature_flagged_rate_pct']:.2f}%`)"
+            )
+        sig_gap_text = (
+            f"Signature Detector đạt Precision `{m.precision:.4f}` (`{m.fp:,}` FP) nhưng bỏ sót "
+            f"`{m.fn:,}/{m.actual_attack_count:,}` ca Attack (Recall `{m.recall:.4f}`){weakest_note}."
+        )
+
+    comparison_conclusion = (
+        "Do **Anomaly Detector** đang ở trạng thái `PENDING`, hiện **chưa có cơ sở thực nghiệm để kết luận mô hình nào tốt hơn**."
+        if state.anomaly_metrics is None
+        else "Cả hai mô hình đã được đánh giá trên cùng `X_test` và `y_test`."
+    )
+
+    st.subheader("Giới hạn thực nghiệm & Đề xuất tiếp theo cho Nhóm 07")
     st.markdown(
+        f"- **Kết luận hiện tại:** {sig_gap_text} {comparison_conclusion}\n"
         f"- **Trạng thái Evaluation (`{state.evaluation_status.status}`):** {state.evaluation_status.message} "
         f"({_clean_diagnostic_text(state.evaluation_status.detail)})\n"
         "- **Giới hạn dữ liệu tổng hợp:** Số liệu phát sinh theo quy luật mô phỏng cố định, chưa phản ánh "
         "tính mùa vụ thực tế, người dùng dùng chung IP NAT/Proxy hay chiến thuật né tránh tinh vi.\n"
-        "- **Đề xuất 1 (Ưu tiên cao — Bù khoảng trống Recall):** Hoàn thiện `modules/anomaly_detector.py` (Isolation Forest trên `X_train_normal`) "
-        "để phát hiện nhóm `Abnormal Login Behavior` (đang bị luật bỏ sót `128/276` ca) và các ca tiệm cận ngưỡng như `Brute Force` có tỉ lệ lỗi < 80%.\n"
+        "- **Đề xuất 1 (Thống nhất hợp đồng Anomaly Detector):** Ngọc Sang và trưởng nhóm Nguyễn Quốc Tuấn thống nhất "
+        "đường dẫn module, 4 feature đầu vào (`FEATURE_COLUMNS`) và định dạng `anomaly_prediction` (`0/1`) + `anomaly_score` "
+        "theo `docs/API_CONTRACT.md` để bù khoảng trống Recall.\n"
         "- **Đề xuất 2 (Chuẩn hóa đánh giá dùng chung):** Triển khai API công khai tại `evaluation/evaluation.py` và đấu nối thay thế adapter phía Dashboard.\n"
         "- **Đề xuất 3 (Khắc phục rủi ro cài đặt):** Chuyển mã hóa `requirements.txt` từ UTF-16 LE BOM về UTF-8 ở phạm vi quản lý chung để tránh lỗi `pip install` đa nền tảng."
     )

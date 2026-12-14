@@ -46,20 +46,26 @@ LABEL_NAMES = {0: "Normal (Bình thường)", 1: "Attack (Tấn công)"}
 _FORBIDDEN_FEATURE_COLUMNS = ("label", "attack_type")
 _VALID_LABELS = {0, 1}
 
-# Hỗ trợ cả nhãn tiếng Việt trên giao diện và nhãn tiếng Anh chuẩn cho bộ lọc/kiểm thử
+# Hỗ trợ cả nhãn tiếng Việt trên giao diện (có phân biệt rõ Signature) và nhãn tiếng Anh chuẩn cho bộ lọc/kiểm thử
 _VIEW_MODE_ALIASES = {
     "Flagged Attacks": ("flagged", None),
     "Sự kiện bị gắn cờ (Attack)": ("flagged", None),
+    "Sự kiện bị gắn cờ Attack (Signature)": ("flagged", None),
+    "Sự kiện bị gắn cờ Attack (Các detector sẵn sàng)": ("flagged", None),
     "All Test Events": ("all", None),
     "Tất cả sự kiện Test": ("all", None),
     "True Positives (TP)": ("outcome", "TP"),
     "Phát hiện đúng (TP)": ("outcome", "TP"),
+    "Signature: Phát hiện đúng (TP)": ("outcome", "TP"),
     "False Positives (FP)": ("outcome", "FP"),
     "Cảnh báo giả (FP)": ("outcome", "FP"),
+    "Signature: Cảnh báo giả (FP)": ("outcome", "FP"),
     "False Negatives (FN)": ("outcome", "FN"),
     "Bỏ sót tấn công (FN)": ("outcome", "FN"),
+    "Signature: Bỏ sót tấn công (FN)": ("outcome", "FN"),
     "True Negatives (TN)": ("outcome", "TN"),
     "Bình thường đúng (TN)": ("outcome", "TN"),
+    "Signature: Bình thường đúng (TN)": ("outcome", "TN"),
 }
 
 
@@ -331,15 +337,21 @@ def check_anomaly_integration(
     X_train_normal: pd.DataFrame,
     X_test: pd.DataFrame,
 ) -> tuple[ModuleStatus, pd.DataFrame | None]:
-    """Kiểm tra trạng thái modules/anomaly_detector.py (không tự huấn luyện hay giả lập kết quả)."""
-    del X_train_normal, X_test
+    """
+    Kiểm tra mức độ sẵn sàng và tương thích hợp đồng của modules/anomaly_detector.py.
+
+    Ghi chú quan trọng:
+    - Không tự huấn luyện Isolation Forest hay đoán ánh xạ cột nếu module dùng schema khác.
+    - Chỉ tích hợp chạy thật khi schema đầu vào khớp 4 cột hợp đồng và đầu ra đạt chuẩn.
+    """
+    del X_train_normal
 
     if not ANOMALY_DETECTOR_PATH.exists():
         return (
             ModuleStatus(
                 name="Anomaly Detector",
                 status=STATUS_PENDING,
-                message="Chờ tích hợp / Module chưa khả dụng",
+                message="Chờ tích hợp / Module chưa tồn tại",
                 detail="Chưa tìm thấy tệp modules/anomaly_detector.py.",
             ),
             None,
@@ -352,32 +364,53 @@ def check_anomaly_integration(
                 ModuleStatus(
                     name="Anomaly Detector",
                     status=STATUS_PENDING,
-                    message="Chờ tích hợp / Module còn trống",
-                    detail="modules/anomaly_detector.py hiện chưa có mã nguồn API thực thi (0 byte).",
+                    message="Chờ tích hợp / Tệp module đang rỗng",
+                    detail="modules/anomaly_detector.py hiện có 0 byte (chưa có mã nguồn thực thi).",
                 ),
                 None,
             )
 
+        module = importlib.reload(importlib.import_module("modules.anomaly_detector"))
         callables = _discover_module_callables("modules.anomaly_detector")
         if not callables:
             return (
                 ModuleStatus(
                     name="Anomaly Detector",
                     status=STATUS_PENDING,
-                    message="Chờ tích hợp / Chưa có hàm thực thi",
-                    detail="modules/anomaly_detector.py chưa công bố hàm public nào.",
+                    message="Chờ tích hợp / Chưa có hàm public",
+                    detail="modules/anomaly_detector.py có nội dung nhưng chưa công bố hàm/lớp public nào.",
                 ),
                 None,
             )
+
+        # Kiểm tra tương thích schema feature của module với dữ liệu X_test từ Data Processor
+        mod_features = getattr(module, "FEATURE_COLUMNS", None)
+        if isinstance(mod_features, (list, tuple)):
+            missing_in_dataset = [col for col in mod_features if col not in X_test.columns]
+            if missing_in_dataset:
+                return (
+                    ModuleStatus(
+                        name="Anomaly Detector",
+                        status=STATUS_PENDING,
+                        message="Chờ tích hợp / API & schema chưa tương thích hợp đồng",
+                        detail=(
+                            f"Phát hiện {', '.join(callables)} trong modules/anomaly_detector.py, "
+                            f"nhưng module yêu cầu {len(mod_features)} cột ({list(mod_features)}) "
+                            f"không tồn tại trong X_test ({list(X_test.columns)}). "
+                            "Cần Ngọc Sang & leader thống nhất đúng 4 feature và đầu ra 0/1 theo API_CONTRACT.md."
+                        ),
+                    ),
+                    None,
+                )
 
         return (
             ModuleStatus(
                 name="Anomaly Detector",
                 status=STATUS_PENDING,
-                message="Chờ tích hợp / Cần đối chiếu chữ ký hàm",
+                message="Chờ tích hợp / Cần xác nhận hợp đồng đầu ra 0/1",
                 detail=(
-                    "Phát hiện hàm public trong modules/anomaly_detector.py "
-                    f"({', '.join(callables)}); cần đọc docstring và nối đúng hợp đồng."
+                    f"Phát hiện {', '.join(callables)} trong modules/anomaly_detector.py; "
+                    "chưa nối tự động khi chưa xác nhận hàm trả DataFrame (anomaly_prediction 0/1, anomaly_score) giữ nguyên index."
                 ),
             ),
             None,

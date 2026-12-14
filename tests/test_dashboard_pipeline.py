@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import os
 import unittest
+from unittest.mock import patch
 
 # Tắt thu thập telemetry khi chạy test offline/sandbox để tiến trình Python thoát sạch ngay sau khi xong
 os.environ.setdefault("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
@@ -38,6 +39,7 @@ from dashboard.charts import (
 )
 from dashboard.pipeline import (
     FEATURE_COLUMNS,
+    STATUS_FAILED,
     STATUS_PENDING,
     STATUS_READY,
     build_test_results_table,
@@ -133,6 +135,23 @@ class TestDashboardUnitHelpers(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_prepared_data((X_train, X_train_normal, X_test, y_train, bad_y, test_metadata))
 
+        # Giá trị âm trong feature frame
+        neg_test = X_test.copy()
+        neg_test.iloc[0, 0] = -1
+        with self.assertRaises(ValueError):
+            validate_prepared_data((X_train, X_train_normal, neg_test, y_train, y_test, test_metadata))
+
+        # Giá trị NaN trong feature frame
+        nan_test = X_test.copy().astype(float)
+        nan_test.iloc[0, 0] = float("nan")
+        with self.assertRaises(ValueError):
+            validate_prepared_data((X_train, X_train_normal, nan_test, y_train, y_test, test_metadata))
+
+        # Nhãn dạng bool phải bị từ chối
+        bool_y = y_test.astype(bool)
+        with self.assertRaises(ValueError):
+            validate_prepared_data((X_train, X_train_normal, X_test, y_train, bool_y, test_metadata))
+
     def test_compute_detection_metrics_exact_and_zero_division(self) -> None:
         y_true = pd.Series([0, 0, 1, 1, 1], index=[0, 1, 2, 3, 4])
         y_pred = pd.Series([0, 1, 1, 1, 0], index=[0, 1, 2, 3, 4])
@@ -159,6 +178,11 @@ class TestDashboardUnitHelpers(unittest.TestCase):
         bad_pred = pd.Series([0, 1, 2, 0, 1], index=y_true.index)
         with self.assertRaises(ValueError):
             compute_detection_metrics(y_true, bad_pred, detector_name="BadPred")
+
+        # Lệch index giữa y_true và y_pred -> ValueError
+        misaligned_pred = pd.Series([0, 1, 1, 1, 0], index=[10, 11, 12, 13, 14])
+        with self.assertRaises(ValueError):
+            compute_detection_metrics(y_true, misaligned_pred, detector_name="Misaligned")
 
     def test_classify_outcome_and_build_table_alignment(self) -> None:
         self.assertEqual(classify_outcome(1, 1), "TP")
@@ -258,6 +282,31 @@ class TestDashboardUnitHelpers(unittest.TestCase):
             fig.savefig(buf, format="png")
             self.assertGreater(len(buf.getvalue()), 1000)
 
+        # Kiểm tra xử lý dữ liệu rỗng an toàn trên các hàm biểu đồ
+        empty_df = table.iloc[0:0].copy()
+        empty_figs = [
+            plot_test_class_distribution(0, 0),
+            plot_attack_type_distribution({}),
+            plot_feature_distributions(empty_df),
+            plot_feature_boxplots_by_attack_type(empty_df),
+            plot_behavior_scatter(empty_df),
+            plot_correlation_heatmap(pd.DataFrame()),
+            plot_signature_reason_distribution(empty_df),
+            plot_attack_type_detection_breakdown(empty_df),
+        ]
+        for fig in empty_figs:
+            self.assertIsInstance(fig, Figure)
+
+    def test_pipeline_stops_dependents_on_missing_data(self) -> None:
+        with patch("modules.data_processor.prepare_data", side_effect=FileNotFoundError("Missing test.csv")):
+            failed_state = run_dashboard_pipeline()
+        self.assertEqual(failed_state.data_status.status, STATUS_FAILED)
+        self.assertEqual(failed_state.signature_status.status, STATUS_FAILED)
+        self.assertEqual(failed_state.anomaly_status.status, STATUS_FAILED)
+        self.assertIsNone(failed_state.results_df)
+        self.assertIsNone(failed_state.signature_metrics)
+        self.assertIsNone(failed_state.anomaly_metrics)
+
 
 class TestDashboardRealIntegration(unittest.TestCase):
     """Nhóm B, C, D: Kiểm thử tích hợp trên dữ liệu CSV thật và các module trong repository."""
@@ -273,6 +322,7 @@ class TestDashboardRealIntegration(unittest.TestCase):
         self.assertNotIn("attack_type", X_test.columns)
         self.assertEqual(y_test.value_counts().to_dict(), {0: 2100, 1: 900})
         self.assertTrue(X_test.index.equals(test_metadata.index))
+        self.assertTrue(X_train_normal.equals(X_train.loc[y_train == 0]))
 
     def test_real_signature_detector_integration(self) -> None:
         _, _, X_test, _, _, _ = validate_prepared_data(prepare_data())
@@ -297,15 +347,20 @@ class TestDashboardRealIntegration(unittest.TestCase):
         self.assertEqual(state.signature_metrics.fp, 0)
         self.assertEqual(state.signature_metrics.fn, 153)
         self.assertEqual(state.signature_metrics.tp, 747)
+        self.assertEqual(
+            state.signature_metrics.tn + state.signature_metrics.fp + state.signature_metrics.fn + state.signature_metrics.tp,
+            3000,
+        )
         self.assertAlmostEqual(state.signature_metrics.accuracy, 0.949, places=4)
         self.assertAlmostEqual(state.signature_metrics.precision, 1.0, places=4)
         self.assertAlmostEqual(state.signature_metrics.recall, 0.83, places=4)
 
-        # Kiểm tra cổng PENDING cho Anomaly và Evaluation (không giả lập kết quả)
+        # Kiểm tra cổng PENDING cho Anomaly (schema mismatch được phát hiện rõ ràng, không chạy sai schema)
         anom_status, anom_res = check_anomaly_integration(state.X_train_normal, state.X_test)
         self.assertEqual(anom_status.status, STATUS_PENDING)
         self.assertIsNone(anom_res)
         self.assertEqual(state.anomaly_status.status, STATUS_PENDING)
+        self.assertIn("chưa tương thích", state.anomaly_status.message.lower())
         self.assertIsNone(state.anomaly_metrics)
 
         eval_status = check_evaluation_module()
@@ -334,11 +389,18 @@ class TestStreamlitAppSmoke(unittest.TestCase):
         self.assertEqual(metric_map["Signature gắn cờ"], "747")
         self.assertEqual(metric_map["Anomaly gắn cờ"], "Chưa khả dụng (Pending)")
 
-        # Thử đổi radio biểu đồ phân phối và đổi bộ lọc View Mode sang FN
+        # Thử đổi radio biểu đồ phân phối và đổi bộ lọc View Mode sang FN rồi sang FP (kết quả rỗng)
         at.radio[0].set_value("Hiển thị cả hai biểu đồ").run()
         self.assertEqual(len(at.exception), 0)
 
-        at.selectbox[0].set_value("Bỏ sót tấn công (FN)").run()
+        at.selectbox[0].set_value("Signature: Bỏ sót tấn công (FN)").run()
+        self.assertEqual(len(at.exception), 0)
+
+        at.selectbox[0].set_value("Signature: Cảnh báo giả (FP)").run()
+        self.assertEqual(len(at.exception), 0)
+
+        # Thử nhấn nút Chạy lại Pipeline
+        at.button[0].click().run()
         self.assertEqual(len(at.exception), 0)
 
 
