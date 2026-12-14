@@ -1,1 +1,14 @@
-{}
+{
+  "algorithm": "IsolationForest",
+  "contamination": 0.05,
+  "n_estimators": 200,
+  "random_state": 42,
+  "features": [
+    "failed_login_count",
+    "login_hour",
+    "login_frequency",
+    "unique_ip_count",
+    "is_new_ip"
+  ],
+  "threshold_note": "Isolation Forest predicts -1 as anomaly and 1 as normal."
+}
