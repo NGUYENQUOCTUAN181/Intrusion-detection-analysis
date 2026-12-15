@@ -355,12 +355,12 @@ class TestDashboardRealIntegration(unittest.TestCase):
         self.assertAlmostEqual(state.signature_metrics.precision, 1.0, places=4)
         self.assertAlmostEqual(state.signature_metrics.recall, 0.83, places=4)
 
-        # Kiểm tra cổng PENDING cho Anomaly (schema mismatch được phát hiện rõ ràng, không chạy sai schema)
+        # Schema Anomaly đã khớp; Dashboard vẫn chờ nối adapter đầu ra.
         anom_status, anom_res = check_anomaly_integration(state.X_train_normal, state.X_test)
         self.assertEqual(anom_status.status, STATUS_PENDING)
         self.assertIsNone(anom_res)
         self.assertEqual(state.anomaly_status.status, STATUS_PENDING)
-        self.assertIn("chưa tương thích", state.anomaly_status.message.lower())
+        self.assertIn("chưa nối tự động", state.anomaly_status.detail.lower())
         self.assertIsNone(state.anomaly_metrics)
 
         eval_status = check_evaluation_module()

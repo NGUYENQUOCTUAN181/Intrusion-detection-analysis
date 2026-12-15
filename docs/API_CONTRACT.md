@@ -64,7 +64,6 @@ Responsibilities:
 - Separate features and labels.
 - Split data into training and testing sets.
 - Preserve metadata for evaluation and dashboard display.
-- Coordinate with both detector owners to keep the shared CSV schema and model inputs consistent.
 
 Model features:
 
@@ -87,14 +86,6 @@ Use random seed 42 for reproducibility.
 
 **File:** `modules/signature_detector.py`  
 **Responsible:** Nguyễn Quốc Tuấn
-**Branch:** `feature/signature-detection`
-
-Responsibilities:
-
-- Research signature-based intrusion detection.
-- Define and document explicit rules for suspicious login activity.
-- Test normal and abnormal login cases.
-- Review related code and Pull Requests, and support project integration.
 
 Input:
 
@@ -115,27 +106,12 @@ The algorithm must use explicit, documented detection rules.
 
 It must not use `label` or `attack_type` to generate predictions.
 
-Deliverables:
-
-- `modules/signature_detector.py`
-- Documented detection rules.
-- Test results for normal and abnormal cases.
-- Signature-based theory section in the project report.
-
 ## 6. Anomaly Detector
 
 **File:** `modules/anomaly_detector.py`  
-**Responsible:** Ngọc Sang
-**Branch:** `feature/anomaly-detection`
+**Responsible:** Nguyên
 
 Algorithm: Isolation Forest.
-
-Responsibilities:
-
-- Research anomaly-based intrusion detection and the Isolation Forest algorithm.
-- Build a model to detect anomalous login behavior.
-- Test the model using simulated data.
-- Coordinate input and output formats with Nguyễn Quốc Tuấn.
 
 Input:
 
@@ -153,12 +129,6 @@ Responsibilities:
 - Predict anomalies on the test set.
 - Preserve original row order.
 - Do not use ground-truth columns as model features.
-
-Deliverables:
-
-- `modules/anomaly_detector.py`
-- Isolation Forest model and prediction results.
-- Anomaly-based theory section in the project report.
 
 ## 7. Evaluation
 
@@ -183,28 +153,18 @@ Both algorithms must be evaluated using the same test labels.
 ## 8. Dashboard
 
 **File:** `app.py`  
-**Responsible:** Khánh Nguyên
-**Branch:** `feature/dashboard`
+**Responsible:** Sang
 
 Responsibilities:
 
-- Research Streamlit and design the dashboard interface.
 - Display dataset statistics.
 - Display normal and attack records.
 - Display suspicious login events.
-- Display results from both detection algorithms.
-- Build visual comparisons of the two detection methods.
-- Integrate and visualize Accuracy, Precision, Recall, and F1-score.
+- Compare the two detection methods.
+- Visualize evaluation metrics.
 - Display confusion matrices.
-- Test the dashboard after integration.
 
 The dashboard must use the outputs of the existing modules instead of implementing duplicate detection algorithms.
-
-Deliverables:
-
-- `app.py` and the Streamlit dashboard.
-- Data visualizations comparing the detection methods.
-- Dashboard and experimental-results section in the project report.
 
 ## 9. Git Collaboration Rules
 
