@@ -58,8 +58,9 @@ MODEL_FEATURES = (
 METRIC_SPECS = (
     ("accuracy", "Accuracy"),
     ("precision", "Precision"),
-    ("recall", "Recall"),
+    ("recall", "Recall (TPR)"),
     ("f1_score", "F1-score"),
+    ("fpr", "FPR (Báo giả)"),
 )
 
 # Bảng màu phân kỳ (Diverging) teal - trắng - đỏ quanh mốc 0 (dùng cho Correlation Heatmap)
@@ -87,7 +88,7 @@ def _style_axes(ax: Any, grid_axis: str = "y") -> None:
     ax.spines["right"].set_visible(False)
     ax.spines["left"].set_color(SPINE_COLOR)
     ax.spines["bottom"].set_color(SPINE_COLOR)
-    ax.tick_params(colors=TEXT_COLOR, labelsize=9.2)
+    ax.tick_params(colors=TEXT_COLOR, labelsize=9.8)
     ax.xaxis.label.set_color(TEXT_COLOR)
     ax.yaxis.label.set_color(TEXT_COLOR)
     ax.title.set_color(TEXT_COLOR)
@@ -104,7 +105,7 @@ def _add_source_footer(fig: Figure, source_text: str = _DEFAULT_SOURCE_NOTE) -> 
         source_text,
         ha="left",
         va="bottom",
-        fontsize=8.2,
+        fontsize=8.6,
         color=MUTED_TEXT_COLOR,
         style="italic",
     )
@@ -839,8 +840,15 @@ def plot_signature_reason_distribution(results_df: pd.DataFrame) -> Figure:
     labels = counts_series.index.tolist()
     counts = [int(v) for v in counts_series.values]
 
-    attack_rows = [(lbl, cnt) for lbl, cnt in zip(labels, counts) if "normal" not in lbl.lower()]
-    total_flagged = sum(cnt for _, cnt in attack_rows)
+    attack_rows = [
+        (lbl, cnt)
+        for lbl, cnt in zip(labels, counts)
+        if not (lbl.strip().lower().startswith("normal") and "detected" not in lbl.lower())
+    ]
+    if "signature_prediction" in results_df.columns:
+        total_flagged = int((results_df["signature_prediction"] == 1).sum())
+    else:
+        total_flagged = sum(cnt for _, cnt in attack_rows)
     top_rule = f"{attack_rows[0][0]} ({attack_rows[0][1]:,} ca)" if attack_rows else "Chưa gắn cờ Attack"
 
     fig = _create_figure((9.0, max(4.0, 0.78 * len(labels) + 2.0)))
@@ -851,7 +859,8 @@ def plot_signature_reason_distribution(results_df: pd.DataFrame) -> Figure:
     bars = ax.barh(y, counts, height=0.56, linewidth=0.85)
 
     for bar, label in zip(bars, labels):
-        is_normal = "normal" in label.lower()
+        low = label.strip().lower()
+        is_normal = low.startswith("normal") and "detected" not in low
         if is_normal:
             bar.set_facecolor(GRAY_COLOR)
             bar.set_edgecolor(GRAY_EDGE)
@@ -1020,28 +1029,28 @@ def plot_single_detector_metrics(metrics: Any) -> Figure:
             color=TEXT_COLOR,
         )
 
-    acc_v, prec_v, rec_v, f1_v = values
+    acc_v, prec_v, rec_v, f1_v, fpr_v = values
     ax.set_xticks(x)
-    ax.set_xticklabels(labels, fontsize=9.8, fontweight="bold")
+    ax.set_xticklabels(labels, fontsize=9.4, fontweight="bold")
     ax.set_xlabel("Chỉ số đánh giá (Positive = Attack 1)", fontsize=9.8, fontweight="bold", labelpad=8)
-    ax.set_ylabel("Điểm số (0.000 – 1.000)", fontsize=9.8, fontweight="bold", labelpad=8)
+    ax.set_ylabel("Tỉ lệ (0.000 – 1.000)", fontsize=9.8, fontweight="bold", labelpad=8)
     ax.set_title(
-        f"{detector_name} đạt Precision {prec_v:.3f} nhưng Recall chỉ đạt {rec_v:.3f}\n"
+        f"{detector_name}: Precision {prec_v:.3f} | Recall {rec_v:.3f} | FPR {fpr_v:.3f}\n"
         f"Accuracy: {acc_v:.3f} | F1-score: {f1_v:.3f} (Tập Test, n={getattr(metrics, 'total_samples', 0):,})",
-        fontsize=10.6,
+        fontsize=10.5,
         fontweight="bold",
         loc="left",
         pad=12,
     )
 
     fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
-    _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | {getattr(metrics, 'source', 'Dashboard adapter')}")
+    _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | {getattr(metrics, 'source', 'Evaluation')}")
     return fig
 
 
 def plot_metrics_comparison(metrics_list: Sequence[Any]) -> Figure | None:
     """
-    Biểu đồ cột nhóm so sánh nhiều detector (chỉ vẽ khi có từ 2 detector hợp lệ trở lên).
+    Biểu đồ cột nhóm so sánh nhiều detector qua 5 chỉ số (Accuracy, Precision, Recall, F1, FPR).
     Trả về None nếu số detector < 2 để tránh tạo biểu đồ so sánh giả.
     """
     if len(metrics_list) < 2:
@@ -1051,25 +1060,26 @@ def plot_metrics_comparison(metrics_list: Sequence[Any]) -> Figure | None:
     n_metrics = len(metric_labels)
     n_detectors = len(metrics_list)
 
-    fig = _create_figure((max(8.6, 1.8 * n_metrics + 0.8 * n_detectors), 4.9))
+    fig = _create_figure((max(9.4, 1.8 * n_metrics + 0.8 * n_detectors), 5.0))
     ax = fig.subplots()
     _style_axes(ax, grid_axis="y")
 
     x = np.arange(n_metrics)
-    total_group_width = 0.76
+    total_group_width = 0.72
     bar_width = total_group_width / n_detectors
+    detector_palette = (TEAL_COLOR, AMBER_COLOR, CRIMSON_COLOR, GRAY_COLOR)
 
     for idx, metrics in enumerate(metrics_list):
         detector_name = str(getattr(metrics, "detector_name"))
-        values = [float(getattr(metrics, attr)) for attr, _ in METRIC_SPECS]
-        offset = (idx - (n_detectors - 1) / 2.0) * bar_width
-        color = SERIES_COLORS[idx % len(SERIES_COLORS)]
+        values = [float(getattr(metrics, attr, 0.0)) for attr, _ in METRIC_SPECS]
+        offset = (idx - (n_detectors - 1) / 2.0) * (bar_width * 1.06)
+        color = detector_palette[idx % len(detector_palette)]
         hatch = SERIES_HATCHES[idx % len(SERIES_HATCHES)]
 
         bars = ax.bar(
             x + offset,
             values,
-            width=bar_width * 0.94,
+            width=bar_width * 0.80,
             label=detector_name,
             color=color,
             edgecolor=TEXT_COLOR,
@@ -1080,11 +1090,11 @@ def plot_metrics_comparison(metrics_list: Sequence[Any]) -> Figure | None:
         for bar, val in zip(bars, values):
             ax.text(
                 bar.get_x() + bar.get_width() / 2,
-                val + 0.02,
+                val + 0.022,
                 f"{val:.3f}",
                 ha="center",
                 va="bottom",
-                fontsize=8.5,
+                fontsize=8.2,
                 fontweight="bold",
                 color=TEXT_COLOR,
             )
@@ -1092,23 +1102,31 @@ def plot_metrics_comparison(metrics_list: Sequence[Any]) -> Figure | None:
     ax.set_ylim(0.0, 1.18)
     ax.set_yticks([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])
     ax.set_xticks(x)
-    ax.set_xticklabels(metric_labels, fontsize=9.8, fontweight="bold")
-    ax.set_xlabel("Chỉ số đánh giá", fontsize=9.8, fontweight="bold", labelpad=8)
-    ax.set_ylabel("Điểm số (0.000 – 1.000)", fontsize=9.8, fontweight="bold", labelpad=8)
+    ax.set_xticklabels(metric_labels, fontsize=9.6, fontweight="bold")
+    ax.set_xlabel("Chỉ số đánh giá (FPR càng thấp càng tốt; các chỉ số khác càng cao càng tốt)", fontsize=9.4, fontweight="bold", labelpad=8)
+    ax.set_ylabel("Tỉ lệ (0.000 – 1.000)", fontsize=9.8, fontweight="bold", labelpad=8)
+    m0, m1 = metrics_list[0], metrics_list[1]
+    title_top = (
+        f"{getattr(m0, 'detector_name', 'Detector 1')}: Precision={float(getattr(m0, 'precision', 0.0)):.3f}, "
+        f"Recall={float(getattr(m0, 'recall', 0.0)):.3f}, FPR={float(getattr(m0, 'fpr', 0.0)):.3f} | "
+        f"{getattr(m1, 'detector_name', 'Detector 2')}: Precision={float(getattr(m1, 'precision', 0.0)):.3f}, "
+        f"Recall={float(getattr(m1, 'recall', 0.0)):.3f}, FPR={float(getattr(m1, 'fpr', 0.0)):.3f}"
+    )
     ax.set_title(
-        "So sánh hiệu năng các bộ phát hiện trên cùng Tập Test (Positive = Attack 1)",
-        fontsize=11.0,
+        f"{title_top}\n"
+        "Đối chiếu 5 chỉ số đánh giá chuẩn trên cùng Tập Test (Positive = Attack 1)",
+        fontsize=10.8,
         fontweight="bold",
         loc="left",
         pad=12,
     )
     ax.legend(
-        title="Bộ phát hiện",
+        title="Thuật toán phát hiện",
         loc="upper right",
         frameon=True,
         facecolor="white",
         edgecolor=GRID_COLOR,
-        fontsize=8.8,
+        fontsize=8.6,
     )
 
     fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
@@ -1180,14 +1198,124 @@ def _resolve_breakdown_columns(breakdown_df: pd.DataFrame) -> pd.DataFrame:
 
 def plot_attack_type_detection_breakdown(breakdown_df: pd.DataFrame) -> Figure:
     """
-    Biểu đồ cột ngang nhóm so sánh tổng số ca thực tế (nền xám) với số ca Signature bắt được
-    theo từng loại attack_type, kèm chú thích trực tiếp chỉ vào kịch bản bị bỏ sót nhiều nhất.
+    Biểu đồ cột ngang nhóm so sánh tổng số mẫu thực tế với số mẫu gắn cờ của từng detector
+    (hỗ trợ cả chế độ chỉ có Signature và chế độ so sánh đầy đủ Signature vs Anomaly).
     """
     if breakdown_df.empty:
         return _empty_figure(
             "Khả năng phát hiện theo từng kịch bản trên Tập Test (n=0)",
             "Không có dữ liệu tổng hợp.",
         )
+
+    has_anom = "anomaly_flagged_count" in breakdown_df.columns
+    if has_anom:
+        data = breakdown_df.sort_values(
+            by=["total_records", "actual_attack_type"], ascending=[False, True]
+        ).reset_index(drop=True)
+        categories = data["actual_attack_type"].astype(str).tolist()
+        totals = data["total_records"].astype(int).tolist()
+        sig_flagged = data["signature_flagged_count"].astype(int).tolist()
+        anom_flagged = data["anomaly_flagged_count"].astype(int).tolist()
+        total_records = int(sum(totals))
+
+        fig = _create_figure((9.8, max(4.8, 1.15 * len(categories) + 2.0)))
+        ax = fig.subplots()
+        _style_axes(ax, grid_axis="x")
+
+        y = np.arange(len(categories))
+        h = 0.25
+
+        bars_tot = ax.barh(
+            y - h,
+            totals,
+            height=h,
+            label="Tổng mẫu thực tế (Test Set)",
+            color=GRAY_LIGHT,
+            edgecolor=GRAY_EDGE,
+            linewidth=0.8,
+        )
+        bars_sig = ax.barh(
+            y,
+            sig_flagged,
+            height=h,
+            label="Signature Detector gắn cờ",
+            color=TEAL_COLOR,
+            edgecolor=TEAL_DARK,
+            linewidth=0.8,
+        )
+        bars_anom = ax.barh(
+            y + h,
+            anom_flagged,
+            height=h,
+            label="Anomaly Detector (Isolation Forest) gắn cờ",
+            color=AMBER_COLOR,
+            edgecolor="#92400E",
+            linewidth=0.8,
+            hatch="///",
+        )
+
+        max_val = max(totals + sig_flagged + anom_flagged + [1])
+        ax.set_xlim(0, max_val * 1.32)
+        ax.invert_yaxis()
+
+        for b_tot, b_sig, b_anom, tot, sig_v, anom_v in zip(
+            bars_tot, bars_sig, bars_anom, totals, sig_flagged, anom_flagged
+        ):
+            sig_pct = (sig_v / tot * 100.0) if tot > 0 else 0.0
+            anom_pct = (anom_v / tot * 100.0) if tot > 0 else 0.0
+            ax.text(
+                tot + max_val * 0.012,
+                b_tot.get_y() + b_tot.get_height() / 2,
+                f"{tot:,}",
+                ha="left",
+                va="center",
+                fontsize=8.6,
+                fontweight="bold",
+                color=MUTED_TEXT_COLOR,
+            )
+            ax.text(
+                sig_v + max_val * 0.012,
+                b_sig.get_y() + b_sig.get_height() / 2,
+                f"{sig_v:,} ({sig_pct:.1f}%)",
+                ha="left",
+                va="center",
+                fontsize=8.6,
+                fontweight="bold",
+                color=TEAL_DARK,
+            )
+            ax.text(
+                anom_v + max_val * 0.012,
+                b_anom.get_y() + b_anom.get_height() / 2,
+                f"{anom_v:,} ({anom_pct:.1f}%)",
+                ha="left",
+                va="center",
+                fontsize=8.6,
+                fontweight="bold",
+                color="#92400E",
+            )
+
+        ax.set_yticks(y)
+        ax.set_yticklabels(categories, fontsize=9.6, fontweight="bold")
+        ax.set_xlabel("Số lượng bản ghi", fontsize=9.8, fontweight="bold", labelpad=8)
+        ax.set_ylabel("Loại kịch bản thực tế", fontsize=9.8, fontweight="bold", labelpad=8)
+        ax.set_title(
+            "So sánh tỉ lệ gắn cờ theo từng kịch bản: Signature vs Anomaly Detector\n"
+            f"Trên Normal là FPR (càng thấp càng tốt); trên các kịch bản Attack là Recall (n={total_records:,})",
+            fontsize=10.5,
+            fontweight="bold",
+            loc="left",
+            pad=12,
+        )
+        ax.legend(
+            loc="lower right",
+            frameon=True,
+            facecolor="white",
+            edgecolor=GRID_COLOR,
+            fontsize=8.5,
+        )
+        fig.tight_layout(rect=(0.0, 0.05, 1.0, 1.0))
+        _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | Đối chiếu 2 phương pháp trên Tập Test")
+        return fig
 
     data = _resolve_breakdown_columns(breakdown_df)
     total_records = int(data["total_count"].sum())
@@ -1201,7 +1329,6 @@ def plot_attack_type_detection_breakdown(breakdown_df: pd.DataFrame) -> Figure:
     totals = data["total_count"].tolist()
     flagged = data["signature_flagged"].tolist()
 
-    # Tìm kịch bản Attack có tỉ lệ phát hiện thấp nhất để gắn chú thích nổi bật
     attack_rows = [
         (idx, cat, tot, flg, (flg / tot * 100.0) if tot > 0 else 0.0)
         for idx, (cat, tot, flg) in enumerate(zip(categories, totals, flagged))
@@ -1317,4 +1444,138 @@ def plot_attack_type_detection_breakdown(breakdown_df: pd.DataFrame) -> Figure:
 
     fig.tight_layout(rect=(0.0, 0.05, 1.0, 1.0))
     _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | Đối chiếu hậu kiểm trên Tập Test")
+    return fig
+
+
+def plot_anomaly_score_distribution(results_df: pd.DataFrame) -> Figure:
+    """
+    Histogram phân phối `anomaly_score` (-decision_function) giữa Normal (0) và Attack (1)
+    kèm đường ngưỡng quyết định 0.0 (score > 0 là dự đoán Anomaly).
+    """
+    if "anomaly_score" not in results_df.columns or "actual_label" not in results_df.columns:
+        return _empty_figure(
+            "Phân phối điểm bất thường (anomaly_score)",
+            "Chưa có cột anomaly_score hoặc actual_label.",
+        )
+    if results_df.empty:
+        return _empty_figure(
+            "Phân phối điểm bất thường (n=0)",
+            "Không có dữ liệu để vẽ biểu đồ.",
+        )
+
+    normal_scores = results_df.loc[results_df["actual_label"] == 0, "anomaly_score"].dropna().to_numpy()
+    attack_scores = results_df.loc[results_df["actual_label"] == 1, "anomaly_score"].dropna().to_numpy()
+
+    fig = _create_figure((8.8, 4.6))
+    ax = fig.subplots()
+    _style_axes(ax, grid_axis="y")
+
+    all_scores = results_df["anomaly_score"].dropna().to_numpy()
+    bins = np.linspace(float(all_scores.min()), float(all_scores.max()), 32)
+
+    if len(normal_scores) > 0:
+        ax.hist(
+            normal_scores,
+            bins=bins,
+            alpha=0.72,
+            color=GRAY_COLOR,
+            edgecolor=GRAY_EDGE,
+            linewidth=0.6,
+            label=f"Normal thực tế (0), n={len(normal_scores):,} (trung vị={np.median(normal_scores):.3f})",
+        )
+    if len(attack_scores) > 0:
+        ax.hist(
+            attack_scores,
+            bins=bins,
+            alpha=0.62,
+            color=CRIMSON_COLOR,
+            edgecolor=CRIMSON_DARK,
+            linewidth=0.7,
+            hatch="///",
+            label=f"Attack thực tế (1), n={len(attack_scores):,} (trung vị={np.median(attack_scores):.3f})",
+        )
+
+    ax.axvline(0.0, color=CRIMSON_DARK, linestyle="--", linewidth=1.6, label="Ngưỡng quyết định (score = 0.0)")
+    ax.set_xlabel("Điểm bất thường anomaly_score = -decision_function(X) (càng cao càng bất thường)", fontsize=9.4, fontweight="bold")
+    ax.set_ylabel("Số lượng bản ghi", fontsize=9.6, fontweight="bold")
+    ax.set_title(
+        "Phân phối Anomaly Score tách biệt phần lớn Attack (> 0) khỏi vùng Normal (< 0)\n"
+        f"Tổng mẫu kiểm thử: n={len(results_df):,} (Isolation Forest huấn luyện trên X_train_normal)",
+        fontsize=10.5,
+        fontweight="bold",
+        loc="left",
+        pad=12,
+    )
+    ax.legend(loc="upper left", frameon=True, facecolor="white", edgecolor=GRID_COLOR, fontsize=8.4)
+    fig.tight_layout(rect=(0.0, 0.04, 1.0, 1.0))
+    _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | Nguồn: modules/anomaly_detector.py")
+    return fig
+
+
+def plot_disagreement_summary(disagreement_df: pd.DataFrame) -> Figure:
+    """
+    Biểu đồ cột ngang tóm tắt các nhóm đồng thuận và bất đồng giữa Signature và Anomaly Detector.
+    """
+    if disagreement_df.empty:
+        return _empty_figure(
+            "Tổng hợp các trường hợp đồng thuận & bất đồng (n=0)",
+            "Chưa có dữ liệu so sánh hai thuật toán.",
+        )
+
+    df = disagreement_df.sort_values(by="count", ascending=False).reset_index(drop=True)
+    labels = df["agreement_status"].astype(str).tolist()
+    counts = df["count"].astype(int).tolist()
+    pcts = df["share_pct"].astype(float).tolist()
+
+    fig = _create_figure((9.6, max(4.2, 0.65 * len(labels) + 1.8)))
+    ax = fig.subplots()
+    _style_axes(ax, grid_axis="x")
+
+    y = np.arange(len(labels))
+    bars = ax.barh(y, counts, height=0.58, linewidth=0.8)
+
+    for bar, lbl in zip(bars, labels):
+        if "Bất đồng 1" in lbl:
+            bar.set_facecolor(TEAL_COLOR)
+            bar.set_edgecolor(TEAL_DARK)
+        elif "Bất đồng 2" in lbl:
+            bar.set_facecolor(AMBER_COLOR)
+            bar.set_edgecolor("#92400E")
+        elif "Bất đồng 3" in lbl or "Bỏ sót kép" in lbl:
+            bar.set_facecolor(CRIMSON_COLOR)
+            bar.set_edgecolor(CRIMSON_DARK)
+            bar.set_hatch("///")
+        else:
+            bar.set_facecolor(GRAY_COLOR)
+            bar.set_edgecolor(GRAY_EDGE)
+
+    max_val = max(counts + [1])
+    ax.set_xlim(0, max_val * 1.28)
+    ax.invert_yaxis()
+
+    for bar, cnt, pct in zip(bars, counts, pcts):
+        ax.text(
+            cnt + max_val * 0.015,
+            bar.get_y() + bar.get_height() / 2,
+            f"{cnt:,} ({pct:.2f}%)",
+            ha="left",
+            va="center",
+            fontsize=9.0,
+            fontweight="bold",
+            color=TEXT_COLOR,
+        )
+
+    ax.set_yticks(y)
+    ax.set_yticklabels(labels, fontsize=8.8, fontweight="bold")
+    ax.set_xlabel("Số lượng bản ghi", fontsize=9.6, fontweight="bold")
+    ax.set_title(
+        "Phân loại kết quả đối chiếu giữa Signature Detector và Anomaly Detector\n"
+        f"Làm nổi bật các nhóm bất đồng giữa hai phương pháp (Tổng n={sum(counts):,})",
+        fontsize=10.6,
+        fontweight="bold",
+        loc="left",
+        pad=12,
+    )
+    fig.tight_layout(rect=(0.0, 0.05, 1.0, 1.0))
+    _add_source_footer(fig, f"{_DEFAULT_SOURCE_NOTE} | Đối chiếu Signature vs Anomaly trên Tập Test")
     return fig
