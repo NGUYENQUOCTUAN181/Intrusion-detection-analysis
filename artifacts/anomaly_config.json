@@ -1,14 +1,27 @@
 {
   "algorithm": "IsolationForest",
-  "contamination": 0.05,
-  "n_estimators": 200,
-  "random_state": 42,
-  "features": [
-    "failed_login_count",
-    "login_hour",
-    "login_frequency",
-    "unique_ip_count",
-    "is_new_ip"
+  "feature_columns": [
+    "total_attempts",
+    "failed_attempts",
+    "successful_attempts",
+    "unique_accounts"
   ],
-  "threshold_note": "Isolation Forest predicts -1 as anomaly and 1 as normal."
+  "label_mapping": {
+    "0": "Normal",
+    "1": "Attack"
+  },
+  "training_data": "data/processed/train.csv",
+  "training_filter": "label == 0 (Normal only)",
+  "training_records": 4900,
+  "testing_data": "data/processed/test.csv",
+  "testing_records": 3000,
+  "contamination": 0.05,
+  "n_estimators": 100,
+  "random_state": 42,
+  "model_file": "artifacts/isolation_forest.joblib",
+  "notes": [
+    "label and attack_type are ground-truth columns and are not model features.",
+    "The test set is the shared data/processed/test.csv from the project Data Processor.",
+    "anomaly_score is -IsolationForest.decision_function; larger values indicate more anomalous samples."
+  ]
 }
