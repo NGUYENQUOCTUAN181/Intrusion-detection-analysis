@@ -1,0 +1,36 @@
+{
+  "detector": "Anomaly-based (Isolation Forest)",
+  "test_records": 3000,
+  "actual_label_counts": {
+    "normal": 2100,
+    "attack": 900
+  },
+  "predicted_label_counts": {
+    "normal": 2046,
+    "attack": 954
+  },
+  "accuracy": 0.9426666666666667,
+  "precision": 0.8815513626834381,
+  "recall": 0.9344444444444444,
+  "f1_score": 0.9072276159654801,
+  "confusion_matrix_labels": {
+    "rows": [
+      "Actual Normal",
+      "Actual Attack"
+    ],
+    "columns": [
+      "Predicted Normal",
+      "Predicted Attack"
+    ]
+  },
+  "confusion_matrix": [
+    [
+      1987,
+      113
+    ],
+    [
+      59,
+      841
+    ]
+  ]
+}
