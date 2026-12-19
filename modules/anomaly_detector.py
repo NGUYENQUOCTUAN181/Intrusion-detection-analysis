@@ -272,3 +272,4 @@ if __name__ == "__main__":
         print(f"{metric}: {output['metrics'][metric]:.4f}")
     print("Confusion matrix:")
     print(np.asarray(output["metrics"]["confusion_matrix"]))
+
