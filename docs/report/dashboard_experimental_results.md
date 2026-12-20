@@ -1,12 +1,12 @@
 # Báo Cáo Thực Nghiệm Dashboard — Đề Tài 7
-**Đề tài:** So sánh Phát hiện dựa trên Dấu hiệu (Signature-Based Detection) và Phát hiện Bất thường (Anomaly-Based Detection)  
+**Đề tài:** So sánh Phát hiện dựa trên Dấu hiệu (Signature-Based Detection) và Phát hiện Bất thường (Anomaly-Based Detection)
 **Thành phần phụ trách:** Khánh Nguyên (`feature/dashboard` — tích hợp toàn pipeline, củng cố kiểm tra dữ liệu & Streamlit Dashboard `app.py`)
 
 ---
 
 ## 1. Mục Tiêu và Phạm Vi Dữ Liệu
 
-Đề tài đánh giá hai phương pháp phát hiện xâm nhập trên cùng một tập kiểm thử chung nhằm đối chiếu **độ chính xác**, **dương tính giả (`FP` / `FPR`)**, **âm tính giả (`FN` / `FNR`)**, **khả năng giải thích** và **các trường hợp bất đồng**.  
+Đề tài đánh giá hai phương pháp phát hiện xâm nhập trên cùng một tập kiểm thử chung nhằm đối chiếu **độ chính xác**, **dương tính giả (`FP` / `FPR`)**, **âm tính giả (`FN` / `FNR`)**, **khả năng giải thích** và **các trường hợp bất đồng**.
 - **Phạm vi thực tế trong repository:** Dữ liệu hiện tại là **dữ liệu sự kiện đăng nhập tổng hợp (`Synthetic Login Dataset`)**, **chưa có tệp `.pcap`, Zeek log hay Suricata alert từ môi trường mạng/lab**. Do đó, mọi kết quả chỉ phản ánh đánh giá định lượng trên bài toán phát hiện bất thường hành vi đăng nhập tổng hợp.
 
 ---

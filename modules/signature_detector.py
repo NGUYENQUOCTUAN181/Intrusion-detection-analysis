@@ -10,6 +10,7 @@ Detection rules:
 3. Abnormal Login Behavior
 """
 
+import numpy as np
 import pandas as pd
 
 
@@ -34,6 +35,12 @@ def detect_intrusions(data: pd.DataFrame) -> pd.DataFrame:
         - signature_reason: Detection explanation
     """
 
+    if not isinstance(data, pd.DataFrame):
+        raise ValueError("Input data must be a pandas DataFrame.")
+
+    if data.empty:
+        raise ValueError("Input data cannot be empty.")
+
     missing_columns = set(REQUIRED_FEATURES) - set(data.columns)
 
     if missing_columns:
@@ -43,6 +50,12 @@ def detect_intrusions(data: pd.DataFrame) -> pd.DataFrame:
 
     if data[REQUIRED_FEATURES].isnull().any().any():
         raise ValueError("Input data contains missing values.")
+
+    if not all(pd.api.types.is_numeric_dtype(data[col]) for col in REQUIRED_FEATURES):
+        raise ValueError("Input features must contain numeric values.")
+
+    if not np.isfinite(data[REQUIRED_FEATURES].to_numpy(dtype=float)).all():
+        raise ValueError("Input features contain infinite values.")
 
     if (data[REQUIRED_FEATURES] < 0).any().any():
         raise ValueError("Input features cannot contain negative values.")
