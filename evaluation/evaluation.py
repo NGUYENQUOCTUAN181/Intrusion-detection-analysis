@@ -33,6 +33,11 @@ def evaluate_detector(
     This function does not train or modify any detector.
     """
 
+    if pd.api.types.is_bool_dtype(np.asarray(y_test).dtype) or pd.api.types.is_bool_dtype(
+        np.asarray(predictions).dtype
+    ):
+        raise ValueError("y_test and predictions must not contain boolean values.")
+
     y_true = np.asarray(y_test)
     y_pred = np.asarray(predictions)
 
@@ -51,6 +56,15 @@ def evaluate_detector(
     if not np.isin(y_pred, [0, 1]).all():
         raise ValueError("Predictions must contain only labels 0 and 1.")
 
+    cm = confusion_matrix(
+        y_true,
+        y_pred,
+        labels=[0, 1],
+    )
+    tn, fp, fn, tp = [int(value) for value in cm.ravel()]
+    actual_normal = tn + fp
+    actual_attack = tp + fn
+
     metrics = {
         "detector": detector_name,
         "accuracy": accuracy_score(y_true, y_pred),
@@ -63,9 +77,15 @@ def evaluate_detector(
         "f1_score": f1_score(
             y_true, y_pred, pos_label=1, zero_division=0
         ),
-        "confusion_matrix": confusion_matrix(
-            y_true, y_pred, labels=[0, 1]
-        ),
+        "confusion_matrix": cm,
+        "tn": tn,
+        "fp": fp,
+        "fn": fn,
+        "tp": tp,
+        "fpr": float(fp / actual_normal) if actual_normal > 0 else 0.0,
+        "fnr": float(fn / actual_attack) if actual_attack > 0 else 0.0,
+        "tpr": float(tp / actual_attack) if actual_attack > 0 else 0.0,
+        "tnr": float(tn / actual_normal) if actual_normal > 0 else 0.0,
         "classification_report": classification_report(
             y_true,
             y_pred,
@@ -109,6 +129,7 @@ def compare_detectors(
                 "Precision": result["precision"],
                 "Recall": result["recall"],
                 "F1-score": result["f1_score"],
+                "FPR": result["fpr"],
             }
             for result in [signature_results, anomaly_results]
         ]
