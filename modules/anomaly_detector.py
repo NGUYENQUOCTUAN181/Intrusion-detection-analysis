@@ -38,6 +38,9 @@ def train_anomaly_detector(
     if not isinstance(X_train_normal, pd.DataFrame):
         raise TypeError("X_train_normal must be a pandas DataFrame.")
 
+    if not 0.0 < contamination < 0.5:
+        raise ValueError("contamination must be strictly between 0 and 0.5.")
+
     if X_train_normal.empty:
         raise ValueError("Normal training data cannot be empty.")
 
@@ -53,6 +56,9 @@ def train_anomaly_detector(
 
     if X_normal.isnull().any().any():
         raise ValueError("Training data contains missing values.")
+
+    if (X_normal < 0).any().any():
+        raise ValueError("Training data contains negative values.")
 
     if not np.isfinite(X_normal.to_numpy()).all():
         raise ValueError("Training data contains invalid numeric values.")
@@ -103,6 +109,9 @@ def detect_anomalies(
 
     if X.isnull().any().any():
         raise ValueError("Test data contains missing values.")
+
+    if (X < 0).any().any():
+        raise ValueError("Test data contains negative values.")
 
     if not np.isfinite(X.to_numpy()).all():
         raise ValueError("Test data contains invalid numeric values.")

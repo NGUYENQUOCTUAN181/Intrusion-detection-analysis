@@ -7,6 +7,7 @@ Version: 1.0
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 
@@ -56,6 +57,9 @@ def load_datasets():
 
 def validate_dataset(df, dataset_name="dataset"):
     """Validate required columns and basic data integrity."""
+    if not isinstance(df, pd.DataFrame):
+        raise ValueError(f"{dataset_name} must be a pandas DataFrame.")
+
     missing_columns = set(REQUIRED_COLUMNS) - set(df.columns)
 
     if missing_columns:
@@ -68,6 +72,22 @@ def validate_dataset(df, dataset_name="dataset"):
         raise ValueError(
             f"{dataset_name} contains missing values."
         )
+
+    if pd.api.types.is_bool_dtype(df[TARGET_COLUMN]):
+        raise ValueError(f"{dataset_name} label must be integer, not boolean.")
+
+    if not pd.api.types.is_numeric_dtype(df[TARGET_COLUMN]):
+        raise ValueError(f"{dataset_name} label must be numeric.")
+
+    feature_columns = df[FEATURE_COLUMNS]
+    if not all(pd.api.types.is_numeric_dtype(feature_columns[col]) for col in FEATURE_COLUMNS):
+        raise ValueError(f"{dataset_name} feature columns must be numeric.")
+
+    if not np.isfinite(feature_columns.to_numpy(dtype=float)).all():
+        raise ValueError(f"{dataset_name} contains infinite feature values.")
+
+    if (feature_columns < 0).any().any():
+        raise ValueError(f"{dataset_name} contains negative feature values.")
 
     if not set(df[TARGET_COLUMN].unique()).issubset({0, 1}):
         raise ValueError(
